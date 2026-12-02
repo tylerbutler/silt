@@ -4,19 +4,40 @@
 ////
 //// Like `silt/object`, this module owns no persistence. Where a response must
 //// walk child objects (recursive trees, commit history) the caller supplies a
-//// `fetch` function — `fn(sha) -> Result(String, Nil)` — closing over its own
-//// store and tenant.
+//// `fetch` function — `fn(sha) -> Result(String, FetchError)` — closing over
+//// its own store and tenant.
 
 import gleam/bit_array
 import gleam/json
 import gleam/list
+import gleam/result
 import gleam/string
 import silt/object.{type Commit, type Person, type TreeEntry, TreeEntry}
 
 /// Resolve an object body by SHA. Supplied by the caller so response shaping
 /// stays backend-agnostic.
 pub type Fetch =
-  fn(String) -> Result(String, Nil)
+  fn(String) -> Result(String, FetchError)
+
+/// Why a `Fetch` returned no body. The difference matters: a missing object
+/// makes a response invalid, but an unavailable store says nothing about the
+/// object.
+pub type FetchError {
+  /// The store has no object with this SHA.
+  Missing
+  /// The store could not answer. The object can still exist.
+  Unavailable
+}
+
+/// Why a response could not be built. A walk never returns part of a tree or
+/// history: it returns one of these instead.
+pub type ResponseError {
+  /// The object, or an object it names, is missing, does not decode, or is
+  /// of an unknown kind.
+  InvalidObject
+  /// `fetch` returned `Unavailable`.
+  StoreUnavailable
+}
 
 /// Build the REST response for a stored object of `kind`
 /// (`"blobs"` | `"trees"` | `"commits"`). Recursive trees use `fetch` to walk
@@ -29,12 +50,12 @@ pub fn object_response(
   body: String,
   recursive: Bool,
   fetch: Fetch,
-) -> Result(json.Json, Nil) {
+) -> Result(json.Json, ResponseError) {
   case kind {
     "blobs" -> blob_response(base_url, tenant, sha, body)
     "trees" -> tree_response(base_url, tenant, sha, body, recursive, fetch)
     "commits" -> commit_response(base_url, tenant, sha, body)
-    _ -> Error(Nil)
+    _ -> Error(InvalidObject)
   }
 }
 
@@ -52,14 +73,15 @@ pub fn commit_details_response(
 }
 
 /// Build the commit-history response, walking first parents up to `count`
-/// commits via `fetch`.
+/// commits via `fetch`. The walk stops at a root commit; a missing or invalid
+/// commit before that is an error, not the end of the history.
 pub fn commit_history_response(
   base_url: String,
   tenant: String,
   sha: String,
   count: Int,
   fetch: Fetch,
-) -> List(json.Json) {
+) -> Result(List(json.Json), ResponseError) {
   collect_commit_history(base_url, tenant, sha, count, fetch)
 }
 
@@ -107,12 +129,12 @@ fn blob_response(
   tenant: String,
   sha: String,
   body: String,
-) -> Result(json.Json, Nil) {
+) -> Result(json.Json, ResponseError) {
   case object.decode_blob(body) {
-    Error(_) -> Error(Nil)
+    Error(_) -> Error(InvalidObject)
     Ok(#(content, encoding)) ->
       case object.blob_content(content, encoding) {
-        Error(_) -> Error(Nil)
+        Error(_) -> Error(InvalidObject)
         Ok(bytes) ->
           Ok(
             json.object([
@@ -134,14 +156,14 @@ fn tree_response(
   body: String,
   recursive: Bool,
   fetch: Fetch,
-) -> Result(json.Json, Nil) {
+) -> Result(json.Json, ResponseError) {
   case object.decode_tree(body) {
-    Error(_) -> Error(Nil)
+    Error(_) -> Error(InvalidObject)
     Ok(entries) -> {
-      let entries = case recursive {
+      use entries <- result.try(case recursive {
         True -> flatten_tree(fetch, "", entries, 64)
-        False -> entries
-      }
+        False -> Ok(entries)
+      })
       Ok(
         json.object([
           #("sha", json.string(sha)),
@@ -180,29 +202,33 @@ fn flatten_tree(
   prefix: String,
   entries: List(TreeEntry),
   depth: Int,
-) -> List(TreeEntry) {
-  list.flat_map(entries, fn(entry) {
+) -> Result(List(TreeEntry), ResponseError) {
+  list.try_map(entries, fn(entry) {
     let path = case prefix {
       "" -> entry.path
       _ -> prefix <> "/" <> entry.path
     }
     let current = TreeEntry(..entry, path: path)
     case entry.kind, depth > 0 {
-      "tree", True ->
-        case fetch(entry.sha) {
-          Ok(body) ->
-            case object.decode_tree(body) {
-              Ok(children) -> [
-                current,
-                ..flatten_tree(fetch, path, children, depth - 1)
-              ]
-              Error(_) -> [current]
-            }
-          Error(_) -> [current]
-        }
-      _, _ -> [current]
+      "tree", True -> {
+        use body <- result.try(fetch(entry.sha) |> result.map_error(walk_error))
+        use children <- result.try(
+          object.decode_tree(body) |> result.replace_error(InvalidObject),
+        )
+        use nested <- result.try(flatten_tree(fetch, path, children, depth - 1))
+        Ok([current, ..nested])
+      }
+      _, _ -> Ok([current])
     }
   })
+  |> result.map(list.flatten)
+}
+
+fn walk_error(error: FetchError) -> ResponseError {
+  case error {
+    Missing -> InvalidObject
+    Unavailable -> StoreUnavailable
+  }
 }
 
 fn commit_response(
@@ -210,9 +236,9 @@ fn commit_response(
   tenant: String,
   sha: String,
   body: String,
-) -> Result(json.Json, Nil) {
+) -> Result(json.Json, ResponseError) {
   case object.decode_commit(body) {
-    Error(_) -> Error(Nil)
+    Error(_) -> Error(InvalidObject)
     Ok(commit) ->
       Ok(
         json.object([
@@ -244,28 +270,21 @@ fn collect_commit_history(
   sha: String,
   remaining: Int,
   fetch: Fetch,
-) -> List(json.Json) {
-  case remaining > 0, fetch(sha) {
-    False, _ -> []
-    _, Error(_) -> []
-    True, Ok(body) ->
-      case object.decode_commit(body) {
-        Error(_) -> []
-        Ok(commit) -> [
-          commit_details_json(base_url, tenant, sha, commit),
-          ..case commit.parents {
-            [parent, ..] ->
-              collect_commit_history(
-                base_url,
-                tenant,
-                parent,
-                remaining - 1,
-                fetch,
-              )
-            [] -> []
-          }
-        ]
-      }
+) -> Result(List(json.Json), ResponseError) {
+  case remaining > 0 {
+    False -> Ok([])
+    True -> {
+      use body <- result.try(fetch(sha) |> result.map_error(walk_error))
+      use commit <- result.try(
+        object.decode_commit(body) |> result.replace_error(InvalidObject),
+      )
+      use older <- result.try(case commit.parents {
+        [parent, ..] ->
+          collect_commit_history(base_url, tenant, parent, remaining - 1, fetch)
+        [] -> Ok([])
+      })
+      Ok([commit_details_json(base_url, tenant, sha, commit), ..older])
+    }
   }
 }
 

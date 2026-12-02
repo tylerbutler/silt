@@ -17,10 +17,19 @@ pub type TreeEntry =
 pub type Person =
   object.Person
 
-/// A `fn(sha) -> Result(body, Nil)` supplied by callers so response shaping
-/// stays backend-agnostic.
+/// A `fn(sha) -> Result(body, FetchError)` supplied by callers so response
+/// shaping stays backend-agnostic.
 pub type Fetch =
   rest.Fetch
+
+/// Why a `Fetch` returned no body: `rest.Missing` or `rest.Unavailable`.
+pub type FetchError =
+  rest.FetchError
+
+/// Why a response could not be built: `rest.InvalidObject` or
+/// `rest.StoreUnavailable`.
+pub type ResponseError =
+  rest.ResponseError
 
 /// Compute the content-addressed id for an object body of the given kind
 /// (`"blobs"` | `"trees"` | `"commits"`). Blobs use git-canonical framing.
@@ -38,7 +47,7 @@ pub fn object_response(
   body: String,
   recursive: Bool,
   fetch: Fetch,
-) -> Result(json.Json, Nil) {
+) -> Result(json.Json, ResponseError) {
   rest.object_response(base_url, tenant, kind, sha, body, recursive, fetch)
 }
 

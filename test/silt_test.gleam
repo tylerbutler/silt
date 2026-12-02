@@ -1,6 +1,7 @@
 import gleam/dict
 import gleam/json
 import gleam/list
+import gleam/result
 import gleam/string
 import silt
 import silt/object.{Commit, Person, TreeEntry}
@@ -18,9 +19,14 @@ fn dict_fetch(objects: dict.Dict(String, String)) -> rest.Fetch {
   fn(sha) {
     case dict.get(objects, sha) {
       Ok(body) -> Ok(body)
-      Error(_) -> Error(Nil)
+      Error(_) -> Error(rest.Missing)
     }
   }
+}
+
+/// A `fetch` whose store cannot answer.
+fn unavailable_fetch(_sha: String) -> Result(String, rest.FetchError) {
+  Error(rest.Unavailable)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -180,14 +186,67 @@ pub fn recursive_tree_response_flattens_children_test() {
   }
 }
 
+pub fn recursive_tree_response_rejects_a_missing_or_invalid_child_test() {
+  let root =
+    "{\"tree\":[{\"path\":\"dir\",\"type\":\"tree\",\"sha\":\"child\"}]}"
+  // A missing child and a child that is not a tree both make the snapshot
+  // invalid; neither may be emitted as a leaf.
+  [dict.new(), dict.from_list([#("child", "not a tree")])]
+  |> list.each(fn(objects) {
+    silt.object_response(
+      "http://h",
+      "t",
+      "trees",
+      "root",
+      root,
+      True,
+      dict_fetch(objects),
+    )
+    |> result.map(json.to_string)
+    |> expect.to_equal(Error(rest.InvalidObject))
+  })
+}
+
+pub fn recursive_tree_response_reports_an_unavailable_store_test() {
+  let root =
+    "{\"tree\":[{\"path\":\"dir\",\"type\":\"tree\",\"sha\":\"child\"}]}"
+  silt.object_response(
+    "http://h",
+    "t",
+    "trees",
+    "root",
+    root,
+    True,
+    unavailable_fetch,
+  )
+  |> result.map(json.to_string)
+  |> expect.to_equal(Error(rest.StoreUnavailable))
+}
+
+pub fn flat_tree_response_does_not_fetch_test() {
+  let root =
+    "{\"tree\":[{\"path\":\"dir\",\"type\":\"tree\",\"sha\":\"child\"}]}"
+  silt.object_response(
+    "http://h",
+    "t",
+    "trees",
+    "root",
+    root,
+    False,
+    unavailable_fetch,
+  )
+  |> result.is_ok
+  |> expect.to_be_true()
+}
+
 pub fn commit_history_walks_parents_test() {
   let c1 = "{\"tree\":\"t1\",\"author\":{\"name\":\"Ada\"}}"
   let c2 =
     "{\"tree\":\"t2\",\"parents\":[\"c1\"],\"author\":{\"name\":\"Ada\"}}"
   let fetch = dict_fetch(dict.from_list([#("c1", c1), #("c2", c2)]))
   rest.commit_history_response("http://h", "t", "c2", 10, fetch)
-  |> list.length
-  |> expect.to_equal(2)
+  |> result.map(list.length)
+  |> expect.to_equal(Ok(2))
 }
 
 pub fn commit_history_respects_count_test() {
@@ -196,6 +255,41 @@ pub fn commit_history_respects_count_test() {
     "{\"tree\":\"t2\",\"parents\":[\"c1\"],\"author\":{\"name\":\"Ada\"}}"
   let fetch = dict_fetch(dict.from_list([#("c1", c1), #("c2", c2)]))
   rest.commit_history_response("http://h", "t", "c2", 1, fetch)
-  |> list.length
-  |> expect.to_equal(1)
+  |> result.map(list.length)
+  |> expect.to_equal(Ok(1))
+}
+
+pub fn commit_history_rejects_a_missing_or_invalid_parent_test() {
+  let c2 =
+    "{\"tree\":\"t2\",\"parents\":[\"c1\"],\"author\":{\"name\":\"Ada\"}}"
+  // A short history would look like a root; a broken chain is an error.
+  [
+    dict.from_list([#("c2", c2)]),
+    dict.from_list([#("c1", "not a commit"), #("c2", c2)]),
+  ]
+  |> list.each(fn(objects) {
+    rest.commit_history_response("http://h", "t", "c2", 10, dict_fetch(objects))
+    |> result.map(list.length)
+    |> expect.to_equal(Error(rest.InvalidObject))
+  })
+}
+
+pub fn commit_history_reports_an_unavailable_store_test() {
+  rest.commit_history_response("http://h", "t", "c2", 10, unavailable_fetch)
+  |> result.map(list.length)
+  |> expect.to_equal(Error(rest.StoreUnavailable))
+}
+
+pub fn object_response_rejects_an_unknown_kind_test() {
+  silt.object_response(
+    "http://h",
+    "t",
+    "tags",
+    "s1",
+    "{}",
+    False,
+    dict_fetch(dict.new()),
+  )
+  |> result.map(json.to_string)
+  |> expect.to_equal(Error(rest.InvalidObject))
 }

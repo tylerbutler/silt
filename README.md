@@ -26,14 +26,25 @@ byte-identical on Erlang and JavaScript.
 
 ```gleam
 import silt
+import silt/rest
 
 // Content-addressed id for a blob body (git-canonical SHA-1).
 let assert Ok(sha) =
   silt.object_id("blobs", "{\"content\":\"hello\",\"encoding\":\"utf-8\"}")
 
 // Shape a stored object as a REST response. `fetch` resolves child objects
-// from the caller's own store (only used by recursive trees / history).
-let fetch = fn(sha) { my_store.get(tenant, sha) }
+// from the caller's own store (only used by recursive trees / history). It
+// tells a missing object (`rest.Missing`) from a store that cannot answer
+// (`rest.Unavailable`), so an outage is an error, never a partial tree.
+let fetch = fn(sha) {
+  case my_store.get(tenant, sha) {
+    Ok(body) -> Ok(body)
+    Error(NotFound) -> Error(rest.Missing)
+    Error(_) -> Error(rest.Unavailable)
+  }
+}
 let response =
   silt.object_response(base_url, tenant, "trees", sha, body, True, fetch)
+// -> Error(rest.InvalidObject) for a missing child,
+//    Error(rest.StoreUnavailable) for an outage
 ```

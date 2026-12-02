@@ -9,7 +9,8 @@ silt is a pure-Gleam library of Fluid Framework git-object primitives — conten
 ## Design invariants
 
 - **Byte-exact object ids.** Object ids depend on the exact serialization bytes. Blobs use git-canonical framing (`"blob " <len> \0 <content>`) so ids match real git; trees and commits hash their serialized body directly (the direct-body scheme). Do **not** change framing, header text, or hashing without recomputing every downstream id — a silent change breaks conformance.
-- **No persistence.** `silt` is pure logic over content; it owns no store. Anything that must walk child objects (recursive trees, commit history) takes a caller-supplied `fetch: fn(sha) -> Result(body, Nil)`. Keep it that way (Levee ADR-005 / ADR-006).
+- **No persistence.** `silt` is pure logic over content; it owns no store. Anything that must walk child objects (recursive trees, commit history) takes a caller-supplied `fetch: fn(sha) -> Result(body, FetchError)`. Keep it that way (Levee ADR-005 / ADR-006).
+- **Walks never return partial results.** A missing or undecodable child is `InvalidObject`; a `fetch` that returns `Unavailable` is `StoreUnavailable`. Do not turn either into a leaf entry or a short history.
 
 ## Layout
 

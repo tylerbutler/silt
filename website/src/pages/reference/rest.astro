@@ -4,6 +4,8 @@ import Symbol from "../../components/Symbol.astro";
 
 const toc = [
   { id: "fetch", label: "Fetch", kind: "type" as const },
+  { id: "fetch-error", label: "FetchError", kind: "type" as const },
+  { id: "response-error", label: "ResponseError", kind: "type" as const },
   { id: "object-response", label: "object_response", kind: "fn" as const },
   { id: "commit-details", label: "commit_details_response", kind: "fn" as const },
   { id: "commit-history", label: "commit_history_response", kind: "fn" as const },
@@ -27,7 +29,7 @@ const toc = [
       kind="type"
       reexport
       signature={`pub type Fetch =
-  fn(String) -> Result(String, Nil)`}
+  fn(String) -> Result(String, FetchError)`}
     >
       <p>
         Resolve an object body by its SHA. You supply it, closing over your own
@@ -37,6 +39,43 @@ const toc = [
       <p>
         Only the responses that walk children — recursive trees and commit
         history — ever call it. Flat responses ignore it.
+      </p>
+    </Symbol>
+
+    <Symbol
+      id="fetch-error"
+      name="FetchError"
+      kind="type"
+      reexport
+      signature={`pub type FetchError {
+  Missing
+  Unavailable
+}`}
+    >
+      <p>
+        Why <a href="#fetch"><code>fetch</code></a> returned no body. Return
+        <code>Missing</code> when the store has no object with that SHA, and
+        <code>Unavailable</code> when the store could not answer.
+      </p>
+    </Symbol>
+
+    <Symbol
+      id="response-error"
+      name="ResponseError"
+      kind="type"
+      reexport
+      signature={`pub type ResponseError {
+  InvalidObject
+  StoreUnavailable
+}`}
+    >
+      <p>
+        Why a response could not be built. <code>InvalidObject</code> means the
+        object, or an object it names, is missing, does not decode, or has an
+        unknown kind. <code>StoreUnavailable</code> means
+        <a href="#fetch"><code>fetch</code></a> returned
+        <code>Unavailable</code>. A walk never returns part of a tree or a
+        history.
       </p>
     </Symbol>
   </section>
@@ -57,7 +96,7 @@ const toc = [
   body: String,
   recursive: Bool,
   fetch: Fetch,
-) -> Result(json.Json, Nil)`}
+) -> Result(json.Json, ResponseError)`}
     >
       <p>
         Build the REST response for a stored object of <code>kind</code>
@@ -69,7 +108,7 @@ const toc = [
         When <code>recursive</code> is <code>True</code>, a tree response walks
         its children through <a href="#fetch"><code>fetch</code></a> and flattens
         them with prefixed paths. An unknown <code>kind</code> is an
-        <code>Error(Nil)</code>.
+        <code>Error(InvalidObject)</code>.
       </p>
     </Symbol>
 
@@ -102,13 +141,13 @@ const toc = [
   sha: String,
   count: Int,
   fetch: Fetch,
-) -> List(json.Json)`}
+) -> Result(List(json.Json), ResponseError)`}
     >
       <p>
         Walk first parents from <code>sha</code>, up to <code>count</code>
         commits, resolving each through <a href="#fetch"><code>fetch</code></a> —
-        the commit-history endpoint. Stops early at the root or when a body can't
-        be resolved.
+        the commit-history endpoint. Stops at a root commit. A missing or
+        invalid commit before the root is an error, not a short history.
       </p>
     </Symbol>
   </section>

@@ -13,7 +13,13 @@ let assert Ok(sha) =
 
 const fetchExample = `// Walk children (recursive trees, history) via a
 // fetch that closes over your own store.
-let fetch = fn(sha) { my_store.get(tenant, sha) }
+let fetch = fn(sha) {
+  case my_store.get(tenant, sha) {
+    Ok(body) -> Ok(body)
+    Error(NotFound) -> Error(rest.Missing)
+    Error(_) -> Error(rest.Unavailable)
+  }
+}
 
 let response =
   silt.object_response(
