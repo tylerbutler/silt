@@ -23,10 +23,17 @@ silt is a pure-Gleam library of Fluid Framework git-object primitives — conten
 ## Commands
 
 ```bash
-gleam test     # startest suite
-gleam check    # type-check
-gleam format   # format
+mise install                 # install the pinned toolchain, including Trellis
+mise exec -- just test       # startest suite on Erlang and JavaScript
+mise exec -- just check      # type-check both targets (lint is an alias)
+mise exec -- just format     # format
+mise exec -- just format-check # check formatting without writing
+mise exec -- just docs       # generate Gleam API documentation
+mise exec -- just ci         # format-check, check, test, build
 ```
+
+The justfile delegates Gleam tasks directly to Trellis. The root package is
+auto-discovered; no Trellis release or publishing configuration is needed.
 
 ## Testing
 

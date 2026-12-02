@@ -14,6 +14,37 @@ Pure Gleam (`gleam_stdlib`, `gleam_json`, `gleam_crypto`) — no FFI. Uses
 `gleam_crypto` for SHA-1. Runs on **both Gleam targets**: object ids are
 byte-identical on Erlang and JavaScript.
 
+## Development
+
+Install [mise](https://mise.jdx.dev/), then install the pinned toolchain and run
+the common tasks:
+
+```sh
+mise install
+mise exec -- just ci
+```
+
+With mise activated in your shell, the `mise exec --` prefix is optional.
+`mise.toml` pins Gleam, Erlang, Node.js, just, and the native
+[Trellis](https://github.com/tylerbutler/trellis) CLI (1.8.0). Trellis discovers
+the root Gleam package without additional configuration; these tasks do not
+change release or publishing behavior.
+
+| Task | Purpose |
+|------|---------|
+| `just build` | Compile for Erlang and JavaScript |
+| `just test` | Run startest on Erlang and JavaScript (Node.js) |
+| `just format` | Format Gleam source |
+| `just format-check` | Check formatting without rewriting files |
+| `just check` / `just lint` | Type-check both targets |
+| `just docs` | Generate Gleam API documentation |
+| `just ci` | Run format-check, check, test, and build without auto-formatting |
+| `just clean` | Remove Gleam build artifacts |
+
+The existing short aliases (`b`, `t`, `f`, `l`, `c`) and `pr` alias for `ci`
+remain available. The Astro site in `website/` is separate from the Gleam
+package and retains its own pnpm scripts.
+
 ## Modules
 
 | Module | Contents |
