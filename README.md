@@ -33,7 +33,7 @@ change release or publishing behavior.
 | Task | Purpose |
 |------|---------|
 | `just build` | Compile for Erlang and JavaScript |
-| `just test` | Run startest on Erlang and JavaScript (Node.js) |
+| `just test` | Run Unitest on Erlang and JavaScript (Node.js) |
 | `just format` | Format Gleam source |
 | `just format-check` | Check formatting without rewriting files |
 | `just check` / `just lint` | Type-check both targets |

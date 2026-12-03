@@ -24,7 +24,7 @@ silt is a pure-Gleam library of Fluid Framework git-object primitives — conten
 
 ```bash
 mise install                 # install the pinned toolchain, including Trellis
-mise exec -- just test       # startest suite on Erlang and JavaScript
+mise exec -- just test       # Unitest suite on Erlang and JavaScript
 mise exec -- just check      # type-check both targets (lint is an alias)
 mise exec -- just format     # format
 mise exec -- just format-check # check formatting without writing
@@ -37,4 +37,6 @@ auto-discovered; no Trellis release or publishing configuration is needed.
 
 ## Testing
 
-Uses **startest** (not gleeunit). Gotcha: `let assert Pattern = expr` inside a startest test wraps the value in `Ok()` via startest's rescue mechanism — use a `case` expression to destructure `Result`/error variants instead.
+Uses **Unitest** (`unitest`) with native Gleam `let assert` statements. The test
+entry point calls `unitest.main()`; `just test` runs the suite on both Erlang
+and JavaScript (Node.js).
