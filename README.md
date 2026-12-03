@@ -27,8 +27,10 @@ mise exec -- just ci
 With mise activated in your shell, the `mise exec --` prefix is optional.
 `mise.toml` pins Gleam, Erlang, Node.js, just, and the native
 [Trellis](https://github.com/tylerbutler/trellis) CLI (1.8.0). Trellis discovers
-the root Gleam package without additional configuration; these tasks do not
-change release or publishing behavior.
+the root Gleam package automatically. `gleam.toml` explicitly sets Trellis's
+publishing lifecycle to `git_only`: silt is consumed as a pinned git dependency,
+not published to Hex. Changelog, version, git tag, and release behavior remains
+enabled.
 
 | Task | Purpose |
 |------|---------|

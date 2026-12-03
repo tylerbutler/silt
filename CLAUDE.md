@@ -33,7 +33,9 @@ mise exec -- just ci         # format-check, check, test, build
 ```
 
 The justfile delegates Gleam tasks directly to Trellis. The root package is
-auto-discovered; no Trellis release or publishing configuration is needed.
+auto-discovered; `gleam.toml` explicitly sets
+`tools.trellis.publish.lifecycle.default = "git_only"` to retain changelog,
+version, git tag, and release support without Hex publishing.
 
 ## Testing
 
